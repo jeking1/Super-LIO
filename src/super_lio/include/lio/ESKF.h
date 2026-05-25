@@ -59,6 +59,11 @@ public:
 
   bool UpdateByVO(const VOData& vo);
 
+  bool UpdateByVORelative(const BASIC::SE3& prev_lio_pose,
+                          const VOData& prev_vo,
+                          const VOData& cur_vo,
+                          double cur_time);
+
   double GetTime() const { return current_time_; }
 
   SysState GetSysState() const { return SysState(current_time_, R_, p_, v_, bg_, ba_); }

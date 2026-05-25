@@ -345,4 +345,43 @@ bool ESKF::UpdateByVO(const VOData& vo) {
   return UpdateObserve(vo_obs);
 }
 
+
+bool ESKF::UpdateByVORelative(const SE3& prev_lio_pose,
+                               const VOData& prev_vo,
+                               const VOData& cur_vo,
+                               double cur_time) {
+  if (!init_) return false;
+
+  SetObsTime(cur_time);
+
+  SE3 T_vo_prev(SO3(prev_vo.q.toRotationMatrix()), prev_vo.p);
+  SE3 T_vo_cur(SO3(cur_vo.q.toRotationMatrix()), cur_vo.p);
+
+  SE3 dT_meas = T_vo_prev.inverse() * T_vo_cur;
+
+  scalar pos_cov = g_vo_position_cov;
+  scalar rot_cov = g_vo_rotation_cov;
+
+  scalar pos_info = 1.0 / (pos_cov * pos_cov);
+  scalar rot_info = 1.0 / (rot_cov * rot_cov);
+
+  M6 info = M6::Zero();
+  info.diagonal() << rot_info, rot_info, rot_info,
+                     pos_info, pos_info, pos_info;
+
+  auto vo_obs = [&](const KFState& kf_state, M6& HTVH, V6& HTVr) {
+    const SE3 cur_pose = kf_state.pose;
+
+    SE3 dT_pred = prev_lio_pose.inverse() * cur_pose;
+
+    SE3 error_SE3 = dT_meas.inverse() * dT_pred;
+    V6 residual = error_SE3.log_vee();
+
+    HTVH = info;
+    HTVr = info * residual;
+  };
+
+  return UpdateObserve(vo_obs);
+}
+
 }

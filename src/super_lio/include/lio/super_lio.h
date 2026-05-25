@@ -70,6 +70,8 @@ protected:
   virtual bool map_init();
   void Propagation_Undistort();
   void ProcessVO();
+  BASIC::SE3 GetOptimizedOutputPose(double timestamp) const;
+  bool HasOptimizedWindow() const;
   void DownSample();
   void DownSampleOnly();
   void Observe();
@@ -86,6 +88,12 @@ protected:
   StateFn state_fn_;
   ESKF::Ptr kf_;
   SlidingWindowOptimizer::Ptr swo_;
+  std::deque<TrajectoryPoint> lio_trajectory_;
+  VOData last_vo_;
+  BASIC::SE3 last_vo_lio_pose_;
+  bool has_last_vo_ = false;
+  int vo_frame_count_ = 0;
+  bool swo_optimized_ = false;
   OctVoxMapType::Ptr ivox_;
   VoxelGridClosest<BASIC::PointType> voxel_grid_fliter_;
   ROSWrapper::Ptr data_wrapper_;

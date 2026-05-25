@@ -80,6 +80,7 @@ public:
   }
 
   void pub_odom(const NavState&);
+  void pubOptimizedOdom();
   void pub_cloud_world(const BASIC::CloudPtr& pc, double time);
   void pub_cloud_world_undistort_only(const BASIC::CloudPtr& pc, double time, const std::string& lidar_frame);
   void pub_cloud_body(const BASIC::CloudPtr& pc, double time);
@@ -119,6 +120,7 @@ private:
 
 private:
   rclcpp::CallbackGroup::SharedPtr cb_sensor_;
+  rclcpp::TimerBase::SharedPtr opt_odom_timer_;
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr sub_imu_;
 #ifdef LIVOX_SUPPORT
   rclcpp::Subscription<livox_ros_driver2::msg::CustomMsg>::SharedPtr sub_lidar_;
@@ -153,6 +155,7 @@ private:
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pub_odom_;       /// lidar fre --> IMU frame
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pub_imu_odom_;   /// IMU fre   --> IMU frame
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pub_robo_odom_;  /// IMU fre   --> Robot frame
+  rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pub_opt_odom_;
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr pub_path_;
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pub_cloud_world_;
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pub_cloud_body_;

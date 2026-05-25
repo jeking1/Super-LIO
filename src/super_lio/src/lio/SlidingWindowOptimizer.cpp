@@ -1,41 +1,47 @@
 #include "lio/SlidingWindowOptimizer.h"
 
+#include <algorithm>
+
 using namespace BASIC;
 
 namespace LI2Sup {
 
-void SlidingWindowOptimizer::AddState(const NavState& state) {
-  WindowState ws;
-  ws.timestamp = state.timestamp;
-  ws.pose = state.GetSE3();
+SE3 SlidingWindowOptimizer::InterpolateSE3(const SE3& T0, double t0,
+                                            const SE3& T1, double t1,
+                                            double t_query) {
+  double dt = t1 - t0;
+  if (std::abs(dt) < 1e-9) return T0;
 
-  for (auto it = vo_buffer_.rbegin(); it != vo_buffer_.rend(); ++it) {
-    if (std::abs(it->timestamp - state.timestamp) < 0.1) {
-      ws.vo_pose = SE3(SO3(it->q.toRotationMatrix()), it->p);
-      ws.has_vo = true;
-      break;
-    }
+  double s = (t_query - t0) / dt;
+  s = std::clamp(s, 0.0, 1.0);
+
+  V3 p = T0.t_ + s * (T1.t_ - T0.t_);
+
+  SO3 R0(T0.R_);
+  SO3 R1(T1.R_);
+  SO3 R_rel = R0.inverse() * R1;
+  V3 rot_vec = R_rel.log_vee();
+  SO3 R = R0 * SO3::Exp(s * rot_vec);
+
+  return SE3(R, p);
+}
+
+void SlidingWindowOptimizer::AddKeyframe(const TrajectoryPoint& lio_tp,
+                                          const VOData* vo) {
+  WindowState ws;
+  ws.timestamp = lio_tp.timestamp;
+  ws.lio_pose = lio_tp.pose;
+  ws.pose = lio_tp.pose;
+
+  if (vo) {
+    ws.vo_pose = SE3(SO3(vo->q.toRotationMatrix()), vo->p);
+    ws.has_vo = true;
   }
 
   window_.push_back(ws);
 
   while ((int)window_.size() > options_.window_size) {
     window_.pop_front();
-  }
-}
-
-void SlidingWindowOptimizer::AddVOObservation(const VOData& vo) {
-  vo_buffer_.push_back(vo);
-
-  for (auto& ws : window_) {
-    if (!ws.has_vo && std::abs(ws.timestamp - vo.timestamp) < 0.1) {
-      ws.vo_pose = SE3(SO3(vo.q.toRotationMatrix()), vo.p);
-      ws.has_vo = true;
-    }
-  }
-
-  while (vo_buffer_.size() > options_.window_size * 3) {
-    vo_buffer_.pop_front();
   }
 }
 
@@ -80,7 +86,6 @@ bool SlidingWindowOptimizer::Optimize() {
   for (int iter = 0; iter < options_.max_iterations && !converged; ++iter) {
     Eigen::MatrixXd H = Eigen::MatrixXd::Zero(dim, dim);
     Eigen::VectorXd b = Eigen::VectorXd::Zero(dim);
-    double total_cost = 0.0;
 
     for (int i = 0; i < n - 1; ++i) {
       V6 residual;
@@ -90,11 +95,9 @@ bool SlidingWindowOptimizer::Optimize() {
 
       ComputeRelativeConstraint(
           window_[i].pose, window_[i + 1].pose,
-          window_[i].pose, window_[i + 1].pose,
+          window_[i].lio_pose, window_[i + 1].lio_pose,
           options_.imu_position_weight, options_.imu_rotation_weight,
           residual, J_i, J_j);
-
-      total_cost += residual.squaredNorm();
 
       Eigen::Matrix<double, 6, 6> J_i_d = J_i.template cast<double>();
       Eigen::Matrix<double, 6, 6> J_j_d = J_j.template cast<double>();
@@ -117,8 +120,6 @@ bool SlidingWindowOptimizer::Optimize() {
             window_[i].vo_pose, window_[i + 1].vo_pose,
             options_.vo_position_weight, options_.vo_rotation_weight,
             vo_residual, vo_J_i, vo_J_j);
-
-        total_cost += vo_residual.squaredNorm();
 
         Eigen::Matrix<double, 6, 6> vo_J_i_d = vo_J_i.template cast<double>();
         Eigen::Matrix<double, 6, 6> vo_J_j_d = vo_J_j.template cast<double>();
@@ -164,6 +165,27 @@ SE3 SlidingWindowOptimizer::GetOptimizedPose() const {
   return window_.back().pose;
 }
 
+SE3 SlidingWindowOptimizer::GetInterpolatedOptimizedPose(double timestamp) const {
+  int n = (int)window_.size();
+  if (n == 0) return SE3();
+  if (n == 1) return window_[0].pose;
+
+  if (timestamp <= window_.front().timestamp) return window_.front().pose;
+  if (timestamp >= window_.back().timestamp) return window_.back().pose;
+
+  int idx = 0;
+  for (int i = 0; i < n - 1; ++i) {
+    if (timestamp >= window_[i].timestamp && timestamp <= window_[i + 1].timestamp) {
+      idx = i;
+      break;
+    }
+  }
+
+  return InterpolateSE3(window_[idx].pose, window_[idx].timestamp,
+                         window_[idx + 1].pose, window_[idx + 1].timestamp,
+                         timestamp);
+}
+
 NavState SlidingWindowOptimizer::GetOptimizedNavState() const {
   NavState state;
   if (window_.empty()) return state;
@@ -176,7 +198,6 @@ NavState SlidingWindowOptimizer::GetOptimizedNavState() const {
 
 void SlidingWindowOptimizer::Reset() {
   window_.clear();
-  vo_buffer_.clear();
 }
 
 }

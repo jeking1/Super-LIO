@@ -741,19 +741,73 @@ void SuperLIO::ProcessVO() {
   if (!g_vo_enable) return;
 
   auto& vo_buffer = data_wrapper_->getVoBuffer();
+  if (vo_buffer.empty() && lio_trajectory_.empty()) return;
 
   auto nav_state = kf_->GetNavState();
-  swo_->AddState(nav_state);
+  SE3 current_lio_pose = nav_state.GetSE3();
 
-  for (auto& vo : vo_buffer) {
-    swo_->AddVOObservation(vo);
+  TrajectoryPoint tp;
+  tp.timestamp = nav_state.timestamp;
+  tp.pose = current_lio_pose;
+  lio_trajectory_.push_back(tp);
+
+  while (lio_trajectory_.size() > (size_t)(g_vo_sliding_window_size * 3)) {
+    lio_trajectory_.pop_front();
   }
 
-  static int vo_update_count = 0;
-  vo_update_count++;
+  for (auto& vo : vo_buffer) {
+    if (has_last_vo_ && vo.timestamp <= last_vo_.timestamp) {
+      continue;
+    }
 
-  if (vo_update_count >= g_vo_sliding_window_size && swo_->Size() >= (size_t)(g_vo_sliding_window_size / 2)) {
+    SE3 lio_interp;
+
+    bool interp_ok = false;
+
+    for (size_t i = 0; i + 1 < lio_trajectory_.size(); ++i) {
+      if (lio_trajectory_[i].timestamp <= vo.timestamp &&
+          lio_trajectory_[i + 1].timestamp >= vo.timestamp) {
+        lio_interp = SlidingWindowOptimizer::InterpolateSE3(
+            lio_trajectory_[i].pose, lio_trajectory_[i].timestamp,
+            lio_trajectory_[i + 1].pose, lio_trajectory_[i + 1].timestamp,
+            vo.timestamp);
+        interp_ok = true;
+        break;
+      }
+    }
+
+    if (!interp_ok) continue;
+
+    if (has_last_vo_ && vo.timestamp > last_vo_.timestamp) {
+      kf_->UpdateByVORelative(last_vo_lio_pose_, last_vo_, vo, vo.timestamp);
+    }
+
+    TrajectoryPoint vo_tp;
+    vo_tp.timestamp = vo.timestamp;
+    vo_tp.pose = lio_interp;
+
+    swo_->AddKeyframe(vo_tp, &vo);
+
+    last_vo_ = vo;
+    last_vo_lio_pose_ = lio_interp;
+    has_last_vo_ = true;
+    vo_frame_count_++;
+  }
+
+  while (!vo_buffer.empty() &&
+         vo_buffer.front().timestamp < nav_state.timestamp - 2.0) {
+    vo_buffer.pop_front();
+  }
+
+  while (lio_trajectory_.size() > 1 &&
+         lio_trajectory_.front().timestamp < nav_state.timestamp - 2.0) {
+    lio_trajectory_.pop_front();
+  }
+
+  if (vo_frame_count_ >= g_vo_sliding_window_size &&
+      swo_->Size() >= (size_t)(g_vo_sliding_window_size / 2)) {
     swo_->Optimize();
+    swo_optimized_ = true;
 
     SE3 optimized_pose = swo_->GetOptimizedPose();
     SysState sys = kf_->GetSysState();
@@ -761,19 +815,22 @@ void SuperLIO::ProcessVO() {
     sys.p = optimized_pose.t();
     kf_->SetX(sys);
 
-    vo_update_count = 0;
+    vo_frame_count_ = 0;
   }
+}
 
-  while (!vo_buffer.empty() && vo_buffer.front().timestamp < nav_state.timestamp - 1.0) {
-    vo_buffer.pop_front();
-  }
 
-  for (auto& vo : vo_buffer) {
-    if (std::abs(vo.timestamp - nav_state.timestamp) < 0.1) {
-      kf_->UpdateByVO(vo);
-      break;
-    }
+SE3 SuperLIO::GetOptimizedOutputPose(double timestamp) const {
+  if (!g_vo_enable || !swo_optimized_ || swo_->Size() == 0) {
+    auto state = kf_->GetNavState();
+    return state.GetSE3();
   }
+  return swo_->GetInterpolatedOptimizedPose(timestamp);
+}
+
+
+bool SuperLIO::HasOptimizedWindow() const {
+  return g_vo_enable && swo_optimized_ && swo_->Size() > 0;
 }
 
 

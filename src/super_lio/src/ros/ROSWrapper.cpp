@@ -490,8 +490,12 @@ void ROSWrapper::setupIO(){
   pub_robo_odom_ = this->create_publisher<nav_msgs::msg::Odometry>(
       "lio/robo/odom", 10);
 
-  pub_path_ = this->create_publisher<nav_msgs::msg::Path>(
-      "lio/path", 10);
+  pub_path_ = this->create_publisher<nav_msgs::msg::Path>("lio/path", 100);
+  pub_opt_odom_ = this->create_publisher<nav_msgs::msg::Odometry>("lio/optimized_odom", 100);
+
+  opt_odom_timer_ = this->create_wall_timer(
+      std::chrono::milliseconds(20),
+      [this]() { pubOptimizedOdom(); });
 
   auto pointcloud_qos = rclcpp::QoS(rclcpp::KeepLast(2))
     .best_effort()
@@ -976,6 +980,30 @@ if (g_footprint_pub_en) {
   // tf_msg.transform.rotation.w = 1.0;
   // tf_broadcaster_->sendTransform(tf_msg);
 
+}
+
+void ROSWrapper::pubOptimizedOdom() {
+  if (!g_vo_enable || !super_lio_) return;
+
+  double now = stampToSec(this->now());
+  SE3 opt_pose = super_lio_->GetOptimizedOutputPose(now);
+
+  nav_msgs::msg::Odometry opt_odom;
+  opt_odom.header.frame_id = "lio_odom";
+  opt_odom.header.stamp = this->now();
+  opt_odom.child_frame_id  = "lio_opt_frame";
+
+  opt_odom.pose.pose.position.x = opt_pose.t_(0);
+  opt_odom.pose.pose.position.y = opt_pose.t_(1);
+  opt_odom.pose.pose.position.z = opt_pose.t_(2);
+
+  V4 q = opt_pose.so3().coeffs();
+  opt_odom.pose.pose.orientation.x = q[0];
+  opt_odom.pose.pose.orientation.y = q[1];
+  opt_odom.pose.pose.orientation.z = q[2];
+  opt_odom.pose.pose.orientation.w = q[3];
+
+  pub_opt_odom_->publish(opt_odom);
 }
 
 

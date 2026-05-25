@@ -141,6 +141,13 @@ struct VOData {
 };
 
 
+struct TrajectoryPoint {
+  double timestamp = 0.0;
+  BASIC::SE3 pose;
+  EIGEN_MAKE_ALIGNED_OPERATOR_NEW
+};
+
+
 struct MeasureGroup {
   LidarData lidar;
   std::deque<IMUData> imu;

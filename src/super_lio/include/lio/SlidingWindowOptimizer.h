@@ -13,6 +13,7 @@ namespace LI2Sup {
 struct WindowState {
   double timestamp = 0.0;
   BASIC::SE3 pose;
+  BASIC::SE3 lio_pose;
   BASIC::SE3 vo_pose;
   bool has_vo = false;
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
@@ -34,19 +35,24 @@ public:
 
   SlidingWindowOptimizer(Options options = Options()) : options_(options) {}
 
-  void AddState(const NavState& state);
-
-  void AddVOObservation(const VOData& vo);
+  void AddKeyframe(const TrajectoryPoint& lio_tp,
+                   const VOData* vo = nullptr);
 
   bool Optimize();
 
   BASIC::SE3 GetOptimizedPose() const;
+
+  BASIC::SE3 GetInterpolatedOptimizedPose(double timestamp) const;
 
   NavState GetOptimizedNavState() const;
 
   size_t Size() const { return window_.size(); }
 
   void Reset();
+
+  static BASIC::SE3 InterpolateSE3(const BASIC::SE3& T0, double t0,
+                                   const BASIC::SE3& T1, double t1,
+                                   double t_query);
 
 private:
   void ComputeRelativeConstraint(
@@ -57,7 +63,6 @@ private:
 
   Options options_;
   std::deque<WindowState> window_;
-  std::deque<VOData> vo_buffer_;
 };
 
 }
