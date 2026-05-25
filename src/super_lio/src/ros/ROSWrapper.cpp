@@ -301,6 +301,31 @@ void LoadParamFromRos(rclcpp::Node& node)
   LOG(INFO) << GREEN << " ---> [Param] downsample_only: "
             << (g_downsample_only ? "true" : "false") << RESET;
 
+  node.declare_parameter<bool>("lio.vo.enable", false);
+  node.get_parameter("lio.vo.enable", g_vo_enable);
+
+  node.declare_parameter<std::string>("lio.vo.topic", "/vo/odom");
+  node.get_parameter("lio.vo.topic", g_vo_topic);
+
+  node.declare_parameter<double>("lio.vo.position_cov", 0.05);
+  node.get_parameter("lio.vo.position_cov", g_vo_position_cov);
+
+  node.declare_parameter<double>("lio.vo.rotation_cov", 0.01);
+  node.get_parameter("lio.vo.rotation_cov", g_vo_rotation_cov);
+
+  node.declare_parameter<int>("lio.vo.sliding_window_size", 10);
+  node.get_parameter("lio.vo.sliding_window_size", g_vo_sliding_window_size);
+
+  node.declare_parameter<bool>("lio.vo.sliding_window_enable", true);
+  node.get_parameter("lio.vo.sliding_window_enable", g_vo_sliding_window_enable);
+
+  LOG(INFO) << GREEN << " ---> [Param] vo/enable: "
+            << (g_vo_enable ? "true" : "false") << RESET;
+  LOG(INFO) << GREEN << " ---> [Param] vo/topic: "
+            << g_vo_topic << RESET;
+  LOG(INFO) << GREEN << " ---> [Param] vo/sliding_window_size: "
+            << g_vo_sliding_window_size << RESET;
+
   LOG(INFO) << GREEN << " ---> [Params]: Load from ROS2 parameter server."
             << RESET;
 }
@@ -454,6 +479,11 @@ void ROSWrapper::setupIO(){
   pub_odom_ = this->create_publisher<nav_msgs::msg::Odometry>(
       "lio/odom", 100);
 
+  // VO subscription
+  sub_vo_ = this->create_subscription<nav_msgs::msg::Odometry>(
+      g_vo_topic, rclcpp::SensorDataQoS(),
+      std::bind(&ROSWrapper::voHandler, this, std::placeholders::_1));
+
   pub_imu_odom_ = this->create_publisher<nav_msgs::msg::Odometry>(
       "lio/imu/odom", 10);
 
@@ -556,6 +586,27 @@ void ROSWrapper::imuHandler(const sensor_msgs::msg::Imu::SharedPtr msg){
     odom_robo.header.frame_id = g_world_frame;
     pub_imu_odom_->publish(odom_imu);
     pub_robo_odom_->publish(odom_robo);
+  }
+}
+
+
+void ROSWrapper::voHandler(const nav_msgs::msg::Odometry::SharedPtr msg){
+  if(!g_vo_enable) return;
+
+  VOData data;
+  data.timestamp = stampToSec(msg->header.stamp);
+  data.p = V3(msg->pose.pose.position.x,
+               msg->pose.pose.position.y,
+               msg->pose.pose.position.z);
+  data.q = Quat(msg->pose.pose.orientation.w,
+                msg->pose.pose.orientation.x,
+                msg->pose.pose.orientation.y,
+                msg->pose.pose.orientation.z);
+
+  vo_buffer_.push_back(data);
+
+  while (vo_buffer_.size() > g_vo_sliding_window_size * 2) {
+    vo_buffer_.pop_front();
   }
 }
 

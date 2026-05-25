@@ -133,6 +133,14 @@ struct LidarData
 };
 
 
+struct VOData {
+  double timestamp = 0.0;
+  BASIC::V3 p = BASIC::V3::Zero();
+  BASIC::Quat q = BASIC::Quat::Identity();
+  EIGEN_MAKE_ALIGNED_OPERATOR_NEW
+};
+
+
 struct MeasureGroup {
   LidarData lidar;
   std::deque<IMUData> imu;

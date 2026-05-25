@@ -114,6 +114,14 @@ namespace LI2Sup{
   extern bool g_update_map;
   extern double g_init_px, g_init_py, g_init_pz, g_init_roll, g_init_pitch, g_init_yaw;
 
+  /// for visual odometry
+  extern bool g_vo_enable;
+  extern std::string g_vo_topic;
+  extern double g_vo_position_cov;
+  extern double g_vo_rotation_cov;
+  extern int g_vo_sliding_window_size;
+  extern bool g_vo_sliding_window_enable;
+
   /// for dynamic point removal
   extern bool g_dynamic_removal_enable;
   extern int  g_dynamic_removal_method;     // 0: Temporal, 1: Raycast

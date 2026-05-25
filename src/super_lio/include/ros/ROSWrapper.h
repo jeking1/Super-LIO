@@ -65,6 +65,8 @@ public:
   bool sync_measure(MeasureGroup&);
 
   void setESKF(ESKF::Ptr& eskf) { eskf_ = eskf;}
+
+  std::deque<VOData>& getVoBuffer() { return vo_buffer_; }
   
   // 设置SuperLIO实例的引用
   void setSuperLIO(std::shared_ptr<class SuperLIO> lio) { super_lio_ = lio; }
@@ -105,6 +107,7 @@ public:
 
 private:
   void imuHandler(const sensor_msgs::msg::Imu::SharedPtr msg);
+  void voHandler(const nav_msgs::msg::Odometry::SharedPtr msg);
 #ifdef LIVOX_SUPPORT
   void livoxHandler(const livox_ros_driver2::msg::CustomMsg::SharedPtr msg);
 #endif
@@ -121,12 +124,14 @@ private:
   rclcpp::Subscription<livox_ros_driver2::msg::CustomMsg>::SharedPtr sub_lidar_;
 #endif
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr sub_lidar_std_;
+  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr sub_vo_;
 
   // 保存地图服务
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr save_map_service_;
 
   std::deque<IMUData>   imu_buffer_;
   std::deque<LidarData> lidar_buffer_;
+  std::deque<VOData>    vo_buffer_;
   bool lidar_pushed_ = false;
   double last_timestamp_imu_ = -1.0;
   double last_timestamp_lidar_ = -1.0;

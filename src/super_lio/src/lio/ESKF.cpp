@@ -309,4 +309,40 @@ bool ESKF::UpdateObserve(ESKF::ObsFunc obs) {
   return true;
 }
 
+
+bool ESKF::UpdateByVO(const VOData& vo) {
+  if (!init_) return false;
+
+  SetObsTime(vo.timestamp);
+
+  SO3 R_vo(vo.q.toRotationMatrix());
+  V3 p_vo = vo.p;
+
+  scalar pos_cov = g_vo_position_cov;
+  scalar rot_cov = g_vo_rotation_cov;
+
+  scalar pos_info = 1.0 / (pos_cov * pos_cov);
+  scalar rot_info = 1.0 / (rot_cov * rot_cov);
+
+  M6 info = M6::Zero();
+  info.diagonal() << rot_info, rot_info, rot_info,
+                     pos_info, pos_info, pos_info;
+
+  auto vo_obs = [&](const KFState& kf_state, M6& HTVH, V6& HTVr) {
+    const SE3 pose = kf_state.pose;
+
+    V3 r_p = p_vo - pose.t_;
+    V3 r_R = (R_vo * pose.R_.inverse()).log_vee();
+
+    V6 residual;
+    residual.head<3>() = r_R;
+    residual.tail<3>() = r_p;
+
+    HTVH = info;
+    HTVr = info * residual;
+  };
+
+  return UpdateObserve(vo_obs);
+}
+
 }

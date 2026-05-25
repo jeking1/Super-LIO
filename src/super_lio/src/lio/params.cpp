@@ -90,6 +90,14 @@ namespace LI2Sup{
   bool g_update_map = false;
   double g_init_px, g_init_py, g_init_pz, g_init_roll, g_init_pitch, g_init_yaw;
 
+  /// for visual odometry
+  bool g_vo_enable = false;
+  string g_vo_topic = "/vo/odom";
+  double g_vo_position_cov = 0.05;
+  double g_vo_rotation_cov = 0.01;
+  int g_vo_sliding_window_size = 10;
+  bool g_vo_sliding_window_enable = true;
+
   /// for dynamic point removal
   bool g_dynamic_removal_enable = false;
   int  g_dynamic_removal_method = 0;

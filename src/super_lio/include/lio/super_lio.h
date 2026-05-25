@@ -22,6 +22,7 @@
 #include "common/timer.h"
 #include "params.h"
 #include "ESKF.h"
+#include "SlidingWindowOptimizer.h"
 #include "OctVoxMap/OctVoxMap.hpp"
 #include "OctVoxMap/VoxelGridFilter.h"
 #include "ros/ROSWrapper.h"
@@ -68,6 +69,7 @@ protected:
   virtual bool kf_init();
   virtual bool map_init();
   void Propagation_Undistort();
+  void ProcessVO();
   void DownSample();
   void DownSampleOnly();
   void Observe();
@@ -83,6 +85,7 @@ protected:
   using KNNHeapType = KNNHeap<5, BASIC::V3>;
   StateFn state_fn_;
   ESKF::Ptr kf_;
+  SlidingWindowOptimizer::Ptr swo_;
   OctVoxMapType::Ptr ivox_;
   VoxelGridClosest<BASIC::PointType> voxel_grid_fliter_;
   ROSWrapper::Ptr data_wrapper_;

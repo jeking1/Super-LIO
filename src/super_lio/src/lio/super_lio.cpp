@@ -90,6 +90,10 @@ void SuperLIO::init(){
   ivox_.reset(new OctVoxMapType(OctVoxMapType::Options{g_ivox_resolution, g_ivox_capacity}));
   kf_.reset(new ESKF());
   data_wrapper_->setESKF(kf_);
+
+  SlidingWindowOptimizer::Options swo_options;
+  swo_options.window_size = g_vo_sliding_window_size;
+  swo_.reset(new SlidingWindowOptimizer(swo_options));
   
   scan_undistort_full_.reset(new PointCloudType());
   ds_undistort_.reset(new PointCloudType());
@@ -349,6 +353,7 @@ void SuperLIO::stateProcess(){
       Observe();
       UpdateMap();
     }
+    ProcessVO();
     Output();
     caceData();
     return;
@@ -364,6 +369,7 @@ void SuperLIO::stateProcess(){
     Observe();
     UpdateMap();
   }
+  ProcessVO();
   Output();
   caceData();
 }
@@ -729,6 +735,45 @@ void SuperLIO::Propagation_Undistort(){
       pt_full.z = eigen_point[2];
     }
   });
+
+
+void SuperLIO::ProcessVO() {
+  if (!g_vo_enable) return;
+
+  auto& vo_buffer = data_wrapper_->getVoBuffer();
+
+  auto nav_state = kf_->GetNavState();
+  swo_->AddState(nav_state);
+
+  for (auto& vo : vo_buffer) {
+    swo_->AddVOObservation(vo);
+  }
+
+  static int vo_update_count = 0;
+  vo_update_count++;
+
+  if (vo_update_count >= g_vo_sliding_window_size && swo_->Size() >= (size_t)(g_vo_sliding_window_size / 2)) {
+    swo_->Optimize();
+
+    SE3 optimized_pose = swo_->GetOptimizedPose();
+    SysState sys = kf_->GetSysState();
+    sys.R = optimized_pose.so3();
+    sys.p = optimized_pose.t();
+    kf_->SetX(sys);
+
+    vo_update_count = 0;
+  }
+
+  while (!vo_buffer.empty() && vo_buffer.front().timestamp < nav_state.timestamp - 1.0) {
+    vo_buffer.pop_front();
+  }
+
+  for (auto& vo : vo_buffer) {
+    if (std::abs(vo.timestamp - nav_state.timestamp) < 0.1) {
+      kf_->UpdateByVO(vo);
+      break;
+    }
+  }
 }
 
 
